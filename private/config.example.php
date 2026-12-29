@@ -11,6 +11,8 @@ return [
     ],
     // Exact browser origin, including scheme. No trailing slash or path.
     'app_origin' => 'https://learning.example.com',
+    // Sender accepted by the host's PHP mail transport.
+    'reset_from' => 'no-reply@learning.example.com',
     'openai_api_key' => '',
     'openai_model' => 'gpt-4.1-mini',
     // Set a unique, randomly generated password of at least 16 characters.

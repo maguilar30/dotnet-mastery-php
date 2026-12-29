@@ -59,3 +59,38 @@ function consumeQuota(PDO $db, string $scope, string $window, int $limit): bool
         throw $error;
     }
 }
+
+function startLearnerSession(): void
+{
+    ini_set('session.use_strict_mode', '1');
+    ini_set('session.use_only_cookies', '1');
+    session_name('DOTNETLEARNER');
+    session_set_cookie_params([
+        'path' => dirname($_SERVER['SCRIPT_NAME']) . '/',
+        'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+        'httponly' => true, 'samesite' => 'Lax',
+    ]);
+    if (!session_start()) {
+        throw new RuntimeException('Session unavailable');
+    }
+}
+
+function requireLearner(): PDO
+{
+    startLearnerSession();
+    if (!isset($_SESSION['learner'], $_SESSION['version']) || ($_SERVER['REQUEST_METHOD'] === 'POST'
+        && !hash_equals($_SESSION['nonce'], $_SERVER['HTTP_X_SESSION'] ?? ''))) {
+        http_response_code(401);
+        exit('{"error":"Sign in again.","expired":true}');
+    }
+    $db = database();
+    $check = $db->prepare('SELECT password_version FROM learners WHERE progress_key = ?');
+    $check->execute([$_SESSION['key']]);
+    $version = $check->fetchColumn();
+    if ($version === false || (int)$version !== $_SESSION['version']) {
+        session_destroy();
+        http_response_code(401);
+        exit('{"error":"Sign in again.","expired":true}');
+    }
+    return $db;
+}

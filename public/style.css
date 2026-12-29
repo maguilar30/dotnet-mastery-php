@@ -1124,3 +1124,52 @@ select {
         padding: 15px
     }
 }
+.shell[hidden], .account[hidden], .account [hidden] { display: none }
+.account {
+    width: min(410px, 92vw);
+    padding: 2rem;
+    background: var(--paper);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    overflow-wrap: anywhere;
+}
+#access { margin: 10vh auto }
+.account form, .account label, .passwordGroup { display: grid; gap: .55rem }
+.account form { gap: 1rem }
+.account input, #reviewPassword {
+    width: 100%;
+    padding: .8rem;
+    border: 1px solid #94a3b8;
+    border-radius: 8px;
+}
+#forgot:not([hidden]), #backToLogin:not([hidden]) {
+    display: block;
+    margin: 0 auto 1rem;
+    background: transparent;
+    color: var(--teal);
+    text-decoration: underline;
+}
+.account b, #switchAccount, #closeProfile { color: var(--teal); font-weight: 600 }
+.account [role=alert] { color: #a22727 }
+.account::backdrop { background: #111e3299 }
+
+.passwordRow { position: relative }
+.passwordRow input, .passwordRow #reviewPassword {
+    display: block;
+    padding-right: 3rem;
+}
+.passwordRow input::-ms-reveal { display: none }
+.passwordRow button {
+    position: absolute;
+    inset: 2px 2px 2px auto;
+    width: 44px;
+    display: grid;
+    place-items: center;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted);
+}
+.passwordRow button:hover { color: var(--teal) }
+.passwordRow input[type="password"] + button .slash { display: none }
+#reviewUnlock .passwordRow { margin: .5rem 0 .75rem }

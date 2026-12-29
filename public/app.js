@@ -4,8 +4,7 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const icons=['{ }','◎','▤','▥','≋','◇','☁','⌘','▦','✓','♙','>_','◈'];
 let modules=[],questions=[],state={page:'home'},quiz=null,searchTimer;
 let progress={done:[],attempts:[],drafts:{},last:null,bookmarks:[]};
-const legacyKey='dotnet-mastery-v1';
-let saveTimer, saving=false, dirty=false, migrating=false;
+let saveTimer, saving=false, dirty=false, sessionNonce='';
 function save(delay=0){
     dirty=true;
     clearTimeout(saveTimer);
@@ -18,14 +17,11 @@ async function flushProgress(){
     try{
         const body=JSON.stringify(progress);
         const response=await fetch('./api/learning.php',{
-            method:'POST',headers:{'Content-Type':'application/json','X-Learning':'save'},
+            method:'POST',headers:{'Content-Type':'application/json','X-Learning':'save','X-Session':sessionNonce},
             body,keepalive:new Blob([body]).size<60000
         });
+        if(response.status===401)location.reload();
         if(!response.ok)throw Error();
-        if(migrating){
-            migrating=false;
-            try{localStorage.removeItem(legacyKey)}catch{}
-        }
     }catch{
         toast('Progress could not be saved. Check your connection and cookies.');
     }finally{
@@ -61,12 +57,35 @@ function render(){nav();$('#crumb').textContent=state.module?moduleBy(state.modu
 function getPractice(){const m=moduleBy(state.module),l=m.lessons.find(x=>x.id===state.lesson),answer=$('#answer').value.trim();return {m,l,answer,question:promptFor(m,l)}}
 function reviewPrompt(p){return 'Act as a senior .NET technical interviewer. Evaluate my answer to the interview question below, using the reference notes as helpful context (verify correctness independently). Score technical accuracy, clarity, depth and real-world trade-offs from 0–10; provide strengths, gaps, corrections, and an improved concise answer. For behavioral questions, evaluate STAR structure without inventing experience.\n\nTopic: '+p.m.title+'\nQuestion: '+p.question+'\n\nMy answer:\n'+p.answer+'\n\nReference notes:\n'+p.l.text.slice(0,6500)}
 async function reviewRequest(body){
-        const response=await fetch('./api/review.php',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+        const response=await fetch('./api/review.php',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Session':sessionNonce},body:JSON.stringify(body)});
         const json=await response.json().catch(()=>({error:'PHP review endpoint returned an invalid response. Check the hosting configuration.'}));
         return {response,json};
 }
+function addPasswordToggle(field){
+    const row=document.createElement('div');
+    row.className='passwordRow';
+    const toggle=document.createElement('button');
+    toggle.type='button';
+    toggle.setAttribute('aria-controls',field.id);
+    toggle.innerHTML='<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 12Q12 -4 22 12Q12 28 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3L21 21"/></svg>';
+    field.before(row);
+    row.append(field,toggle);
+
+    function setVisible(visible){
+        field.type=visible?'text':'password';
+        toggle.title=visible?'Hide password':'Show password';
+        toggle.setAttribute('aria-label',toggle.title);
+    }
+    const conceal=()=>setVisible(false);
+    toggle.onclick=()=>setVisible(field.type==='password');
+    field.form.addEventListener('submit',conceal);
+    conceal();
+    return conceal;
+}
+
 function showUnlock(result,message){
-        result.innerHTML='<div class="notice">'+esc(message)+'</div><form id="reviewUnlock" style="margin-top:14px"><label for="reviewPassword">Private AI review password</label><input type="password" id="reviewPassword" autocomplete="current-password" required maxlength="512" style="width:100%;padding:10px;border:1px solid #cbd6e2;border-radius:8px;margin-bottom:10px"><button class="button" type="submit">Unlock AI review</button><div id="unlockMessage" class="small muted" role="status"></div></form>';
+        result.innerHTML='<div class="notice">'+esc(message)+'</div><form id="reviewUnlock" style="margin-top:14px"><label for="reviewPassword">Private AI review password</label><input type="password" id="reviewPassword" autocomplete="current-password" required maxlength="512"><button class="button" type="submit">Unlock AI review</button><div id="unlockMessage" class="small muted" role="status"></div></form>';
+        addPasswordToggle(result.querySelector('#reviewPassword'));
         result.querySelector('form').addEventListener('submit',async event=>{
                 event.preventDefault();
                 const field=result.querySelector('#reviewPassword'),messageEl=result.querySelector('#unlockMessage'),button=result.querySelector('button[type="submit"]');
@@ -84,6 +103,7 @@ async function aiReview(el){
         result.innerHTML='<p class="notice">Preparing review…</p>';
         try{
                 const {response,json}=await reviewRequest({module:p.m.id,lesson:p.l.id,answer:p.answer});
+                if(json.expired){location.reload();return}
                 if(response.status===401){showUnlock(result,json.error||'Unlock AI review.');return}
                 if(!response.ok)throw Error(json.error||'Review failed');
                 result.innerHTML='<div class="feedback"><b>AI interview feedback</b><div style="white-space:pre-wrap">'+esc(json.feedback)+'</div></div>';
@@ -94,24 +114,139 @@ document.addEventListener('click',async e=>{let el=e.target.closest('[data-page]
 document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('[role="button"]')){e.preventDefault();e.target.click()}});
 document.addEventListener('input',e=>{if(e.target.id==='answer'){progress.drafts[state.lesson]=e.target.value;save(400);$('#words').textContent=wordCount(e.target.value)+' words'}});
 $('#search').addEventListener('input',e=>{let v=e.target.value;$('#clearSearch').hidden=!v;clearTimeout(searchTimer);searchTimer=setTimeout(()=>v.trim()?searchView(v.trim()):render(),130)});$('#clearSearch').onclick=()=>{$('#search').value='';$('#clearSearch').hidden=true;render()};$('#menuBtn').onclick=()=>$('#sidebar').classList.toggle('open');
-async function loadLearning(){
-    const response=await fetch('./api/learning.php');
-    if(!response.ok)throw Error();
-    const [m,q,stored]=await response.json();
-    modules=m;
-    questions=q;
-    if(stored){
-        progress={...progress,...stored};
-    }else{
+const concealPassword=addPasswordToggle($('#password'));
+let registering=false;
+$('#switchAccount').onclick=()=>{
+    registering=!registering;
+    $('#forgot').hidden=registering;
+    $('#accountStatus').textContent='';
+    $('#fullName').disabled=!registering;
+    $('#fullName').required=registering;
+    $('#fullName').parentElement.hidden=$('#registrationHint').hidden=!registering;
+    $('#password').autocomplete=registering?'new-password':'current-password';
+    $('#password').minLength=registering?12:1;
+    concealPassword();
+    $('#password').value='';
+    $('#accountError').textContent='';
+    $('#accountTitle').textContent=$('#submitAccount').textContent=registering?'Create account':'Sign in';
+    $('#switchAccount').textContent=registering?'Already registered? Sign in':'Create an account';
+};
+function browserCountry(){
+    for(const language of navigator.languages || [navigator.language]){
         try{
-            const legacy=JSON.parse(localStorage.getItem(legacyKey));
-            if(legacy){
-                progress={...progress,...legacy};
-                migrating=true;
-                save();
-            }
+            const code=new Intl.Locale(language).region;
+            if(/^[A-Z]{2}$/.test(code))return code;
         }catch{}
     }
-    render();
+    return null;
 }
-loadLearning().catch(()=>{app.innerHTML='<div class="card"><h1>Unable to load the curriculum</h1><p>Please reload the page.</p></div>'});
+async function accountRequest(data,button,error,onSuccess){
+    button.disabled=true;
+    error.textContent='';
+    try{
+        const response=await fetch('./api/account.php',{
+            method:'POST',
+            headers:{'Content-Type':'application/json','X-Learning':'account','X-Session':sessionNonce},
+            body:JSON.stringify(data)
+        });
+        if(response.ok || (data.action==='logout' && response.status===401)){
+            if(onSuccess){
+                button.disabled=false;
+                onSuccess();
+            }else location.reload();
+            return;
+        }
+        error.textContent=(await response.json()).error;
+    }catch{
+        error.textContent='Unable to reach the account service. Please try again.';
+    }
+    button.disabled=false;
+}
+addPasswordToggle($('#newPassword'));
+addPasswordToggle($('#repeatPassword'));
+let resetToken='';
+function recoveryScreen(mode){
+    $('#access').hidden=false;
+    $('#credentials').hidden=$('#switchAccount').hidden=mode!=='login';
+    $('#backToLogin').hidden=mode==='login';
+    $('#forgot').hidden=mode==='forgot';
+    $('#forgot').textContent=mode==='reset'?'Request a new link':'Forgot password?';
+    $('#recovery').hidden=mode!=='forgot';
+    $('#resetForm').hidden=mode!=='reset';
+    $('#accountTitle').textContent={login:'Sign in',forgot:'Forgot password?',reset:'Choose a new password'}[mode];
+    $('#accountError').textContent=$('#accountStatus').textContent='';
+    $('#password').value='';
+    concealPassword();
+    $('#resetForm').reset();
+    if(mode!=='reset')resetToken='';
+    $('#access form:not([hidden]) input:not(:disabled)').focus();
+}
+$('#forgot').onclick=()=>{
+    $('#recoveryEmail').value=$('#email').value;
+    recoveryScreen('forgot');
+};
+$('#backToLogin').onclick=()=>recoveryScreen('login');
+$('#recovery').onsubmit=event=>{
+    event.preventDefault();
+    const email=$('#recoveryEmail').value;
+    $('#accountStatus').textContent='';
+    accountRequest({action:'forgot',email},$('#recovery .button'),$('#accountError'),()=>{
+        $('#accountStatus').textContent='If that email is registered, check your inbox and spam folder for a link valid for 30 minutes.';
+    });
+};
+$('#resetForm').onsubmit=event=>{
+    event.preventDefault();
+    const password=$('#newPassword').value;
+    if(password!==$('#repeatPassword').value){
+        $('#accountError').textContent='Passwords do not match.';
+        return;
+    }
+    accountRequest({action:'reset',token:resetToken,password},$('#resetForm .button'),$('#accountError'),()=>{
+        recoveryScreen('login');
+        $('#accountStatus').textContent='Password changed. Sign in with your new password.';
+    });
+};
+$('#credentials').onsubmit=event=>{
+    event.preventDefault();
+    const data={action:registering?'register':'login',email:$('#email').value,password:$('#password').value};
+    if(registering)Object.assign(data,{name:$('#fullName').value,country:browserCountry()});
+    accountRequest(data,$('#submitAccount'),$('#accountError'));
+};
+$('.avatar').onclick=()=>$('#profile').showModal();
+$('#closeProfile').onclick=()=>$('#profile').close();
+$('#logout').onclick=async()=>{
+    $('#logout').disabled=true;
+    while(saving)await new Promise(resolve=>setTimeout(resolve,50));
+    await flushProgress();
+    await accountRequest({action:'logout'},$('#logout'),$('#logoutError'));
+};
+async function loadLearning(){
+    if(location.hash.startsWith('#reset=')){
+        resetToken=location.hash.slice(7);
+        history.replaceState(null,'',location.pathname+location.search);
+        recoveryScreen('reset');
+        return;
+    }
+    const response=await fetch('./api/learning.php');
+    if(response.status===401){
+        $('#access').hidden=false;
+        return;
+    }
+    if(!response.ok)throw Error();
+    const [m,q,stored,user,nonce]=await response.json();
+    sessionNonce=nonce;
+    $('#profileName').textContent=user.name;
+    $('#profileEmail').textContent=user.email;
+    $('#profileCountry').textContent='Country: '+(user.country||'Unavailable');
+    $('.avatar').textContent=user.name.split(/\s+/).slice(0,2).map(part=>Array.from(part)[0]).join('').toUpperCase();
+    modules=m;
+    questions=q;
+    if(stored)progress={...progress,...stored};
+    render();
+    $('.shell').hidden=false;
+}
+window.addEventListener('pageshow',event=>{if(event.persisted)location.reload()});
+loadLearning().catch(()=>{
+    $('#access').hidden=false;
+    $('#accountError').textContent='Unable to load the workspace. Please reload the page.';
+});

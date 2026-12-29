@@ -13,29 +13,20 @@ function failRequest(int $status): never
 
 try {
     require dirname(__DIR__, 2) . '/private/database.php';
-    $db = database();
-    $token = $_COOKIE['learning_profile'] ?? '';
-    $valid = is_string($token) && preg_match('/^[a-f0-9]{64}$/D', $token);
+    $db = requireLearner();
+    session_write_close();
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-        if (!$valid) {
-            $token = bin2hex(random_bytes(32));
-        }
-        setcookie('learning_profile', $token, [
-            'expires' => time() + 31536000, 'path' => dirname($_SERVER['SCRIPT_NAME']) . '/',
-            'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
-            'httponly' => true, 'samesite' => 'Lax',
-        ]);
         $read = $db->prepare('SELECT state_json FROM learner_progress WHERE token_hash = ?');
-        $read->execute([hash('sha256', $token, true)]);
+        $read->execute([$_SESSION['key']]);
         $state = $read->fetchColumn();
-        echo json_encode([...course($db), $state === false ? null : json_decode($state, false, 32, JSON_THROW_ON_ERROR)], JSON_THROW_ON_ERROR);
+        echo json_encode([...course($db), $state === false ? null : json_decode($state, false, 32, JSON_THROW_ON_ERROR), $_SESSION['learner'], $_SESSION['nonce']], JSON_THROW_ON_ERROR);
         exit;
     }
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
         header('Allow: GET, POST');
         failRequest(405);
     }
-    if (!$valid || ($_SERVER['HTTP_X_LEARNING'] ?? '') !== 'save') {
+    if (($_SERVER['HTTP_X_LEARNING'] ?? '') !== 'save') {
         failRequest(403);
     }
     $raw = file_get_contents('php://input', false, null, 0, 1048577);
@@ -49,7 +40,7 @@ try {
     }
     $write = $db->prepare('INSERT INTO learner_progress (token_hash,state_json) VALUES (?,?)
         ON DUPLICATE KEY UPDATE state_json = ?');
-    $write->execute([hash('sha256', $token, true), $raw, $raw]);
+    $write->execute([$_SESSION['key'], $raw, $raw]);
     http_response_code(204);
 } catch (Throwable $error) {
     error_log('Learning API failure: ' . $error->getMessage());

@@ -17,8 +17,19 @@ Start MySQL in XAMPP. For a fresh installation, open phpMyAdmin, create an empty
 
 Copy private/config.example.php to private/config.php if absent. The db settings default to 127.0.0.1 port 3306, database learning, root with an empty password and utf8mb4 for local XAMPP. On hosting, use the actual database name and a dedicated account with SELECT on the course tables and SELECT, INSERT and UPDATE on learner_progress and review_quotas. Keep private outside the document root. Only trusted authors should edit lesson HTML.
 
-The learning API stores completion, resume position, quiz history, bookmarks and drafts in one JSON column per browser profile (1 MiB limit). A one-year HttpOnly cookie identifies the profile. Clearing it loses access. There is no account recovery or cross-device sync. Concurrent tabs save the entire profile and the last write wins. On first load with no server profile, the app imports dotnet-mastery-v1 from local storage and removes it after a successful save. Open the original browser and origin to migrate existing progress. Review quotas are shared across the installation.
+Existing databases need a one-time import of private/accounts.sql before updating the app. Fresh installations already include this table in schema.sql. Grant SELECT, INSERT and UPDATE on learners. The account endpoint uses review_quotas for per-IP attempt limits even when AI review is disabled.
 
+Register with a name, email (case-insensitive username) and password. Passwords are hashed. Country is an optional two-letter browser locale region, which may differ from physical location. Select the avatar to view your profile or sign out. AI review still requires its separate unlock password.
+
+Progress follows the account across devices (1 MiB limit, last write wins). Old anonymous cookie and local storage records remain unassigned to avoid exposing drafts on shared browsers.
+
+## Password recovery
+
+If the learners table predates recovery, import private/password-reset.sql once. Fresh imports of schema.sql or accounts.sql already include the reset columns. Existing sessions require a new sign-in after this upgrade.
+
+Set app_origin to the trusted HTTPS origin without a path and reset_from to a sender authorized by your hosting provider. The app adds its installation directory to the link. Configure PHP mail() for outgoing mail and verify delivery to a test inbox. On XAMPP use a local SMTP capture service and set SMTP and smtp_port in php.ini. Check the PHP error log for transport failures. The public confirmation is identical for registered and unknown addresses.
+
+Select Forgot password on the sign-in screen. The newest issued link works once for 30 minutes. Requests for the same account within a minute are suppressed. A successful reset signs out existing sessions and retains progress.
 
 ## Deploy to WebHostingPad
 

@@ -1,0 +1,10 @@
+CREATE TABLE learners (
+ progress_key BINARY(32) PRIMARY KEY,
+ name VARCHAR(100) NOT NULL,
+ email VARCHAR(254) CHARACTER SET ascii COLLATE ascii_general_ci NOT NULL UNIQUE,
+ password_hash VARCHAR(255) NOT NULL,
+ country CHAR(2) CHARACTER SET ascii NULL,
+ reset_hash BINARY(32) NULL UNIQUE,
+ reset_expires DATETIME NULL,
+ password_version INT UNSIGNED NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

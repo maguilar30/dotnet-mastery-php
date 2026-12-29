@@ -7,11 +7,56 @@
     <title>DotNet Mastery | Senior developer study lab</title>
     <meta name="description"
         content="A practical learning and interview preparation workspace for senior .NET developers.">
-    <link rel="stylesheet" href="./style.css">
+    <link rel="stylesheet" href="./style.css?v=6">
 </head>
 
 <body>
-    <div class="shell">
+    <section id="access" class="account card" hidden>
+        <b>DotNet Mastery</b>
+        <h1 id="accountTitle">Sign in</h1>
+        <form id="credentials" method="post">
+            <label hidden>Name<input id="fullName" autocomplete="name" maxlength="100" disabled></label>
+            <label>Email<input id="email" type="email" autocomplete="username" maxlength="254" required></label>
+            <div class="passwordGroup">
+                <label for="password">Password</label>
+                <input id="password" type="password" autocomplete="current-password" required>
+            </div>
+            <small id="registrationHint" hidden>Use at least 12 characters.</small>
+            <button class="button" id="submitAccount">Sign in</button>
+        </form>
+        <form id="recovery" method="post" hidden>
+            <label>Enter your account email<input id="recoveryEmail" type="email" autocomplete="username" maxlength="254" required></label>
+            <small>We'll email you a single-use link valid for 30 minutes.</small>
+            <button class="button">Send reset link</button>
+        </form>
+        <form id="resetForm" method="post" hidden>
+            <div class="passwordGroup">
+                <label for="newPassword">New password</label>
+                <input id="newPassword" type="password" autocomplete="new-password" minlength="12" required>
+            </div>
+            <small>Use at least 12 characters.</small>
+            <div class="passwordGroup">
+                <label for="repeatPassword">Confirm new password</label>
+                <input id="repeatPassword" type="password" autocomplete="new-password" minlength="12" required>
+            </div>
+            <button class="button">Change password</button>
+        </form>
+        <p id="accountStatus" role="status"></p>
+        <p id="accountError" role="alert"></p>
+        <button id="forgot">Forgot password?</button>
+        <button id="backToLogin" hidden>Back to sign in</button>
+        <button id="switchAccount">Create an account</button>
+    </section>
+    <dialog class="account" id="profile" aria-labelledby="profileTitle">
+        <h2 id="profileTitle">Your profile</h2>
+        <strong id="profileName"></strong>
+        <p id="profileEmail"></p>
+        <p id="profileCountry"></p>
+        <button class="button" id="logout">Sign out</button>
+        <button id="closeProfile">Close</button>
+        <p id="logoutError" role="alert"></p>
+    </dialog>
+    <div class="shell" hidden>
         <aside class="sidebar" id="sidebar">
             <div class="brand"><span class="mark">.n</span>
                 <div><b>DotNet Mastery</b><small>Senior developer study lab</small></div>
@@ -35,7 +80,7 @@
         </div>
     </div>
     <div id="toast" role="status"></div>
-    <script src="./app.js?v=2" defer></script>
+    <script src="./app.js?v=6" defer></script>
 </body>
 
 </html>

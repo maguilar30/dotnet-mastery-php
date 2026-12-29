@@ -22,6 +22,8 @@ try {
 
     // public/api/review.php -> project/private/config.php
     $privateDir = dirname(__DIR__, 2) . '/private';
+    require_once $privateDir . '/database.php';
+    $db = requireLearner();
     $configPath = $privateDir . '/config.php';
     if (!is_file($configPath)) {
         respond(503, ['error' => 'AI review is not configured. Create private/config.php using the supplied example.']);
@@ -73,23 +75,8 @@ try {
         respond(503, ['error' => 'The PHP cURL extension must be enabled on your hosting account.']);
     }
 
-    require_once $privateDir . '/database.php';
-    $db = database();
 
-    ini_set('session.use_strict_mode', '1');
-    ini_set('session.use_only_cookies', '1');
-    // Use a project-specific cookie and expire authorization after 8 hours.
-    session_name('DOTNETMASTERYREVIEW');
-    session_set_cookie_params([
-        'lifetime' => 0,
-        'path' => '/',
-        'secure' => !$local,
-        'httponly' => true,
-        'samesite' => 'Strict',
-    ]);
-    if (!session_start()) {
-        respond(503, ['error' => 'Unable to start the review session.']);
-    }
+
     $tag = hash('sha256', $passwordHash !== '' ? $passwordHash : $password);
     $authenticated = isset($_SESSION['review_tag'], $_SESSION['review_until'])
         && is_string($_SESSION['review_tag'])
