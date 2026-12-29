@@ -4,6 +4,11 @@ declare(strict_types=1);
 // Copy this file to config.php, then edit only the copy.
 // Keep the private folder outside every web document root.
 return [
+    // Local XAMPP defaults. Use a dedicated account on a hosted server.
+    'db' => [
+        'host' => '127.0.0.1', 'port' => 3306, 'name' => 'learning',
+        'user' => 'root', 'pass' => '', 'charset' => 'utf8mb4',
+    ],
     // Exact browser origin, including scheme. No trailing slash or path.
     'app_origin' => 'https://learning.example.com',
     'openai_api_key' => '',

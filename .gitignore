@@ -1,3 +1,5 @@
 private/config.php
+private/config.production.php
 private/data/*
 !private/data/.gitkeep
+deploy.py

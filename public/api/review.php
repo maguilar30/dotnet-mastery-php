@@ -14,44 +14,6 @@ function respond(int $status, array $body): never
     exit;
 }
 
-// Atomically count requests in a fixed time window. Stored outside the document root.
-// Requests fail closed if the quota file cannot be written.
-function consumeQuota(string $file, string $window, int $limit): bool
-{
-    $handle = @fopen($file, 'c+');
-    if ($handle === false) {
-        respond(503, ['error' => 'AI review is unavailable: private data directory is not writable.']);
-    }
-    @chmod($file, 0600);
-    if (!flock($handle, LOCK_EX)) {
-        fclose($handle);
-        respond(503, ['error' => 'Unable to check the review quota.']);
-    }
-    try {
-        rewind($handle);
-        $raw = stream_get_contents($handle);
-        $record = $raw === '' ? [] : json_decode($raw, true, 8, JSON_THROW_ON_ERROR);
-        if (!is_array($record)) {
-            throw new RuntimeException('Invalid quota data.');
-        }
-        $count = ($record['window'] ?? '') === $window ? (int)($record['count'] ?? 0) : 0;
-        if ($count >= $limit) {
-            return false;
-        }
-        $next = json_encode(['window' => $window, 'count' => $count + 1], JSON_THROW_ON_ERROR);
-        rewind($handle);
-        if (!ftruncate($handle, 0) || fwrite($handle, $next) !== strlen($next) || !fflush($handle)) {
-            throw new RuntimeException('Could not save quota.');
-        }
-        return true;
-    } catch (Throwable) {
-        respond(503, ['error' => 'Unable to save the review quota.']);
-    } finally {
-        flock($handle, LOCK_UN);
-        fclose($handle);
-    }
-}
-
 try {
     if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
         header('Allow: POST');
@@ -111,10 +73,8 @@ try {
         respond(503, ['error' => 'The PHP cURL extension must be enabled on your hosting account.']);
     }
 
-    $dataDir = $privateDir . '/data';
-    if (!is_dir($dataDir) || !is_writable($dataDir)) {
-        respond(503, ['error' => 'The private/data directory must be writable by PHP.']);
-    }
+    require_once $privateDir . '/database.php';
+    $db = database();
 
     ini_set('session.use_strict_mode', '1');
     ini_set('session.use_only_cookies', '1');
@@ -142,7 +102,7 @@ try {
             respond(400, ['error' => 'Enter your AI review password.']);
         }
         // Global, shared rate limit limits brute force across sessions and addresses.
-        if (!consumeQuota($dataDir . '/unlock-quota.json', (string)intdiv(time(), 600), 12)) {
+        if (!consumeQuota($db, 'unlock', (string)intdiv(time(), 600), 12)) {
             respond(429, ['error' => 'Too many unlock attempts. Try again in 10 minutes.']);
         }
         $valid = $passwordHash !== '' ? password_verify($attempt, $passwordHash) : hash_equals($password, $attempt);
@@ -169,34 +129,23 @@ try {
         respond(400, ['error' => 'Enter a valid answer of 1–10,000 bytes and select a lesson.']);
     }
 
-    $curriculum = json_decode((string)file_get_contents(dirname(__DIR__) . '/curriculum.json'), true, 64, JSON_THROW_ON_ERROR);
-    $module = null;
-    $lesson = null;
-    foreach ($curriculum as $candidate) {
-        if (($candidate['id'] ?? '') === $moduleId) {
-            $module = $candidate;
-            foreach ($candidate['lessons'] as $item) {
-                if (($item['id'] ?? '') === $lessonId) {
-                    $lesson = $item;
-                    break;
-                }
-            }
-            break;
-        }
-    }
-    if ($module === null || $lesson === null) {
+    $query = $db->prepare('SELECT m.title AS topic, l.title, l.notes FROM lessons l
+        JOIN modules m ON m.id = l.module_id WHERE m.id = ? AND l.id = ?');
+    $query->execute([$moduleId, $lessonId]);
+    $lesson = $query->fetch();
+    if (!$lesson) {
         respond(404, ['error' => 'Lesson not found.']);
     }
 
     // Reserve one daily request before contacting OpenAI. Failed calls count too.
     $limit = max(1, min(200, (int)($config['daily_review_limit'] ?? 30)));
-    if (!consumeQuota($dataDir . '/review-quota.json', gmdate('Y-m-d'), $limit)) {
+    if (!consumeQuota($db, 'review', gmdate('Y-m-d'), $limit)) {
         respond(429, ['error' => 'Daily AI review request limit reached. Try again tomorrow (UTC).']);
     }
 
-    $reference = (string)($lesson['text'] ?? '');
+    $reference = (string)($lesson['notes'] ?? '');
     $context = json_encode([
-        'topic' => $module['title'], 'lesson' => $lesson['title'],
+        'topic' => $lesson['topic'], 'lesson' => $lesson['title'],
         'reference_notes' => substr($reference, 0, 10000), 'student_answer' => $answer,
     ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
 

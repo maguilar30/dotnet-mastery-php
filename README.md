@@ -5,48 +5,65 @@ Same learning interface and curriculum as the Node.js edition: 13 learning paths
 ## Requirements
 
 - PHP 8.5 (the code uses standard PHP 8.x constructs).
-- PHP extensions: cURL, JSON and sessions.
+- PHP extensions: PDO MySQL, JSON, cURL and sessions.
 - HTTPS certificate for live hosting. Outbound HTTPS from PHP to api.openai.com if using AI.
 - A web server that serves HTML/JS/CSS and executes PHP.
 - An OpenAI API key and separate API billing only for optional automatic grading.
-- No Node.js, npm, Composer or database is required on the server.
+- MySQL 8 or MariaDB 10.4+ with InnoDB.
 
-## Deploy on WebHostingPad/cPanel
+## Database setup
 
-1. In File Manager, open your account home directory (e.g. /home/yourusername).
-2. Upload the ZIP there and extract it. **Do not extract the complete project under public_html.**
-3. Under Domains, create a separate subdomain, e.g. learning.digitalizarcr.com, and set its document root to the extracted dotnet-mastery-php/public directory (relative to your account home). Do not let it share the main website's document root. The private sibling directory MUST remain outside every public web root.
-4. If your plan forces all web roots under public_html, instead copy ONLY the contents of the public folder to the new subdomain's document root. Keep private in a separate folder outside public_html and change the single $privateDir line in api/review.php to its absolute path, e.g.:
+Start MySQL in XAMPP. For a fresh installation, open phpMyAdmin, create an empty database named learning using utf8mb4_unicode_ci, then import private/schema.sql followed by private/seed.sql into it. Run these imports once. The seed contains the original curriculum and quiz bank. Back up the live database separately to retain edits, progress and quotas.
 
-   ```php
-   $privateDir = '/home/yourusername/dotnet-mastery-php/private';
-   ```
+Copy private/config.example.php to private/config.php if absent. The db settings default to 127.0.0.1 port 3306, database learning, root with an empty password and utf8mb4 for local XAMPP. On hosting, use the actual database name and a dedicated account with SELECT on the course tables and SELECT, INSERT and UPDATE on learner_progress and review_quotas. Keep private outside the document root. Only trusted authors should edit lesson HTML.
 
-5. Select PHP 8.5 for the subdomain using cPanel's PHP version selector/MultiPHP Manager if the host provides it. Make sure cURL and sessions are enabled. Enable SSL and Force HTTPS Redirect for the subdomain.
-6. Visit the HTTPS subdomain. All core lessons, images, quizzes and local progress work immediately. No database or process needs to be started.
+The learning API stores completion, resume position, quiz history, bookmarks and drafts in one JSON column per browser profile (1 MiB limit). A one-year HttpOnly cookie identifies the profile. Clearing it loses access. There is no account recovery or cross-device sync. Concurrent tabs save the entire profile and the last write wins. On first load with no server profile, the app imports dotnet-mastery-v1 from local storage and removes it after a successful save. Open the original browser and origin to migrate existing progress. Review quotas are shared across the installation.
 
-You can also use cPanel Directory Privacy to restrict the entire learning website to you. The application itself protects only the optional paid AI review endpoint; course materials are otherwise publicly accessible to anyone who knows the URL. If the supplied public/.htaccess leads to HTTP 500 because your provider restricts Options, remove the Options -Indexes line and use cPanel's indexes setting instead.
+
+## Deploy to WebHostingPad
+
+Run deploy.py with Python 3.10+ from the project directory. It uses explicit FTPS on port 21 with certificate checks and encrypted passive transfers. Use the FTP server hostname from your hosting panel and an account rooted at the digitalizarcr.com domain directory. The account must allow writes to both locations below and support SIZE and rename over an existing file.
+
+- Public files go to /public_html/Mastery-Learning/dotnet-mastery-php
+- PHP database code and production settings go to /mastery-learning-private
+
+The script adjusts PHP include paths in memory. XAMPP files stay unchanged. It excludes local config.php, SQL, Git metadata and unrelated files.
+
+### First deployment
+
+1. Enable HTTPS and PHP with PDO MySQL for digitalizarcr.com. Create the hosted database and user. Import schema.sql and seed.sql once as described above. Existing installations should back up their files and database before updating.
+2. Run the following PowerShell commands once. Use the hostname matching the FTPS certificate.
+
+```powershell
+$env:WHP_HOST = 'digitalizarcr.com'
+$env:WHP_USER = 'your-ftp-username'
+Copy-Item private/config.example.php private/config.production.php -NoClobber
+```
+
+3. Edit the ignored private/config.production.php. Enter the hosted database credentials, replace the XAMPP root account and set app_origin to https://digitalizarcr.com with no path. Configure optional AI settings in this same file.
+4. Validate and upload. The script prompts for the FTPS password or reads WHP_PASSWORD from a secret supplied by your deployment environment.
+
+```powershell
+python deploy.py --dry-run --include-config
+python deploy.py --include-config
+```
+
+5. Open https://digitalizarcr.com/Mastery-Learning/dotnet-mastery-php/ and confirm lessons load and progress survives a refresh. The API is at api/learning.php under that URL. Check PHP logs if the hosting account restricts PHP access outside public_html.
+
+### Updates
+
+Set WHP_HOST and WHP_USER again in a new shell, or supply --host and --user. Run `python deploy.py` to preserve the remote config. Every deployment excludes `public/assets` and leaves existing remote assets untouched. Upload images separately on first setup or when they change. Use --include-config only to intentionally install or replace production settings.
+
+Uploads are staged and size-checked per file before renaming. A failed run may leave a mix of versions. Fix the reported problem and rerun. The script never prunes obsolete files or imports SQL. If replacing an older public installation, check for leftover JSON files, configuration and backups.
 
 ## Enable automatic AI review (optional)
 
-In the private directory, copy config.example.php to config.php. Modify only config.php:
-
-```php
-<?php
-return [
-    'app_origin' => 'https://learning.digitalizarcr.com',
-    'openai_api_key' => 'your_api_key_here',
-    'openai_model' => 'gpt-4.1-mini',
-    'review_password' => 'replace-with-a-unique-long-random-password',
-    'review_password_hash' => '',
-    'daily_review_limit' => 30,
-];
-```
+Edit the AI settings in private/config.php, preserving the db section.
 
 - app_origin: the exact origin shown in your browser, **no path or trailing slash**. If the site is at /learning/, use only the scheme and hostname here. The frontend uses relative paths so a subdirectory is supported.
 - review_password: use a unique, randomly generated password of at least 16 characters. Never reuse your cPanel or ChatGPT password. Do not share the file. For better password-at-rest protection, set review_password_hash (a hash created using PHP password_hash()) and leave review_password empty. The hash takes precedence.
-- Set private/config.php permissions to 600 (or the minimum permissions that let your PHP process read it). Set private/data permissions to 700 or the minimum needed for PHP to write it. Do not use 777.
-- Confirm that private/config.php and private/data are NOT reachable via HTTP. Never place them in a served directory.
+- Set private/config.php permissions to 600 (or the minimum permissions that let your PHP process read it).
+- Confirm that private/config.php and private/*.sql are NOT reachable via HTTP. Never place them in a served directory.
 - Review is disabled if either key or access password is missing. The quota defaults to 30 outbound requests per UTC day across all sessions (failed upstream calls count too). The quota is a request cap, not a monetary budget; set OpenAI project limits separately.
 - Use an API key obtained at https://platform.openai.com/api-keys. ChatGPT subscriptions and API usage are separate.
 - In a lesson, select Written practice, provide an answer, then select Review with AI. On first use, unlock with your review password. The browser session is valid for up to eight hours. Click Review with AI again to submit the answer.
@@ -75,16 +92,17 @@ dotnet-mastery-php/
 │   ├── index.html
 │   ├── app.js
 │   ├── style.css
-│   ├── curriculum.json
-│   ├── questions.json
 │   ├── assets/
 │   ├── .htaccess
 │   └── api/
-│       └── review.php       # AI review and session unlock endpoint
+?   ?   ??? learning.php     # Course and progress API
+?   ?   ??? review.php       # AI review and session unlock endpoint
 ├── private/                # Never publicly served
 │   ├── config.example.php  # Copy to config.php and edit
 │   ├── .htaccess            # Defense in depth, not a replacement for private placement
-│   └── data/                # Rate-limit files, generated on use
+?   ??? database.php         # PDO queries and quotas
+?   ??? schema.sql
+?   ??? seed.sql
 ├── .gitignore
 └── README.md
 ```
@@ -97,8 +115,4 @@ dotnet-mastery-php/
 - 429: request cap reached. Adjust daily_review_limit only if appropriate for your API budget.
 - 502: check API billing, model access and whether the hosting firewall allows outbound HTTPS requests.
 - Hosting PHP restrictions can differ; ask WebHostingPad support whether outbound HTTPS/cURL and private files outside the web root are allowed.
-- The learning progress, quiz scores and drafts are stored in the browser; the new domain has separate progress from the hosted or Node.js version.
-
-## Verification
-
-The frontend JavaScript passed syntax checking, all 650 asset references exist, and the 13 modules/205 sections/56 quiz records were retained. The authoring environment did not include PHP CLI, so the PHP endpoint and live OpenAI review still require testing on a PHP 8.5 environment; the command above checks PHP syntax. This package is for private single-user study, not a commercial multi-user platform.
+- If the curriculum fails to load, check PDO MySQL, private/config.php, the database imports and the PHP error log.
